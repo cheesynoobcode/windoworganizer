@@ -160,7 +160,7 @@ public struct ScreenArrangement: Codable, Equatable, Sendable {
 /// Everything the user arranged: setup key → desktop number → screen UUID → arrangement.
 /// Desktops are keyed by position ("1", "2", …), not by Space ID, which changes when desktops are recreated.
 public struct Layouts: Codable, Equatable, Sendable {
-    public static let currentSchema = 3
+    public static let currentSchema = 4
 
     public var schema: Int
     public var setups: [String: [String: [String: ScreenArrangement]]]
@@ -172,15 +172,32 @@ public struct Layouts: Codable, Equatable, Sendable {
     /// Window groups (WO-GROUPS G1), outside the setups. The array order is the editor's list order.
     public internal(set) var groups: [WindowGroup]
 
+    /// Retained even while the opt-in mode is off. Mutations validate before changing either field.
+    public private(set) var screens: [UserScreen]
+    public private(set) var userScreensEnabled: Bool
+
+    public mutating func replaceScreens(_ screens: [UserScreen]) throws {
+        try validateUserScreens(screens)
+        self.screens = screens
+        if screens.isEmpty { userScreensEnabled = false }
+    }
+
+    public mutating func setUserScreensEnabled(_ enabled: Bool) throws {
+        guard !enabled || !screens.isEmpty else { throw UserScreenError.noScreens }
+        userScreensEnabled = enabled
+    }
+
     public init() {
         schema = Layouts.currentSchema
         setups = [:]
         rules = []
         arrange = [:]
         groups = []
+        screens = []
+        userScreensEnabled = false
     }
 
-    private enum CodingKeys: String, CodingKey { case schema, setups, rules, arrange, groups }
+    private enum CodingKeys: String, CodingKey { case schema, setups, rules, arrange, groups, screens, userScreensEnabled }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -193,17 +210,26 @@ public struct Layouts: Codable, Equatable, Sendable {
         rules = try c.decodeIfPresent([AppRule].self, forKey: .rules) ?? []
         arrange = try c.decodeIfPresent([String: [String: ArrangeSettings]].self, forKey: .arrange) ?? [:]
         groups = try c.decodeIfPresent([WindowGroup].self, forKey: .groups) ?? []
+        screens = try c.decodeIfPresent([UserScreen].self, forKey: .screens) ?? []
+        userScreensEnabled = try c.decodeIfPresent(Bool.self, forKey: .userScreensEnabled) ?? false
+        guard savedSchema >= 4 || (screens.isEmpty && !userScreensEnabled) else { throw UserScreenError.schemaMismatch }
+        try validateUserScreens(screens)
+        guard !userScreensEnabled || !screens.isEmpty else { throw UserScreenError.noScreens }
     }
 
     /// Without rules the file is exactly as before S7.
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        // Schema 3 only while groups exist: an older app then refuses the file instead of dropping the groups on its next save.
-        try c.encode(groups.isEmpty ? 2 : 3, forKey: .schema)
+        // Screens keep schema 4 even when disabled, so an older app cannot silently drop them.
+        try c.encode(!screens.isEmpty ? 4 : (groups.isEmpty ? 2 : 3), forKey: .schema)
         try c.encode(setups, forKey: .setups)
         if !rules.isEmpty { try c.encode(rules, forKey: .rules) }
         if !arrange.isEmpty { try c.encode(arrange, forKey: .arrange) }
         if !groups.isEmpty { try c.encode(groups, forKey: .groups) }
+        if !screens.isEmpty {
+            try c.encode(screens, forKey: .screens)
+            try c.encode(userScreensEnabled, forKey: .userScreensEnabled)
+        }
     }
 
     /// Adds the rule, or replaces the one its app already has, in place.

@@ -42,7 +42,7 @@ let groupChecks: [(String, @Sendable () throws -> Void)] = [
         let newer = Data("{\"schema\":\(Layouts.currentSchema + 1),\"setups\":{}}".utf8)
         do { _ = try LayoutStore.decode(newer); throw CheckFailure(description: "decoded") }
         catch let e as LayoutStoreError { try expectEqual(e, .newerSchema(Layouts.currentSchema + 1)) }
-        try expectEqual(Layouts.currentSchema, 3)
+        try expect(Layouts.currentSchema >= 3, "group schema remains supported")
     }),
     ("groups: setGroup replaces in place; removeGroup and moveGroup work, moveGroup clamped", {
         var l = Layouts()

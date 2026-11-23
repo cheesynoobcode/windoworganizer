@@ -65,7 +65,18 @@
     "group.notHere": "not on this desktop",
     "group.later.one": "Desktop %@ on next visit",
     "group.later.other": "Desktops %@ on next visit",
-    "group.line": "%@: Group %@: %@ · %@"
+    "group.line": "%@: Group %@: %@ · %@",
+    "screens.error.invalidIdentity": "Each screen needs an ID and a name.",
+    "screens.error.duplicateID": "Two screens use the same ID.",
+    "screens.error.invalidArrangement": "A screen contains an invalid layout.",
+    "screens.error.invalidSettings": "A screen contains invalid arrangement settings.",
+    "screens.error.noScreens": "Add a screen before enabling screen mode.",
+    "screens.error.schemaMismatch": "The screen data does not match its layout file format.",
+    "screens.error.invalidMonitors": "The monitor information is invalid. No screens were assigned.",
+    "screens.error.unknownMainMonitor": "The main monitor is not in the connected monitor list.",
+    "screens.error.invalidDesktops": "The desktop information is invalid. No screens were assigned.",
+    "screens.error.invalidDesktop": "Desktop %@ cannot be copied into a screen. No screens were copied.",
+    "screens.error.missingMonitor": "The setup cannot be copied because monitor %@ is unavailable."
   },
   "numbers": {
     "card.step": 4,
