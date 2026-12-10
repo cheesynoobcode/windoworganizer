@@ -692,7 +692,17 @@ func runUISmoke() -> Int32 {
         var lines: [String] = []
         LaunchBatch.deliver = { lines.append($0) }
         LaunchBatch.deadline = .milliseconds(100)
-        func spin() { RunLoop.current.run(until: Date().addingTimeInterval(0.4)) }
+        /// Runs the main run loop in short steps until `done` holds; past the words.json deadline the check fails at once,
+        /// naming what it waited for, so a slow Mac never reads a half-done batch.
+        func wait(_ what: String, _ done: () -> Bool) throws {
+            let seconds = Words.number("check.waitSeconds"), end = Date().addingTimeInterval(seconds)
+            while !done() {
+                guard Date() < end else {
+                    throw NSError(domain: "wait", code: 1, userInfo: [NSLocalizedDescriptionKey: "timed out after \(seconds) s waiting until \(what)"])
+                }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
         check("start switches: unset keys read their defaults, a stored value wins, the checkbox agrees", {
             let before = Preferences.startsMissing(.restore) && Preferences.startsMissing(.applySave) && Preferences.startsMissing(.screenPlug) && !Preferences.startsMissing(.login)
             let settings = SettingsWindow(); settings.refresh()
@@ -750,7 +760,7 @@ func runUISmoke() -> Int32 {
             try layoutStore().save(withNotes); defer { try? layoutStore().save(guardLayouts) }
             lines = []; let mover = CountingMover(), calls = Calls()
             LaunchBatch.begin([notes], scope: nil, launching(mover, calls, windows: [wMoved, wNotes]))
-            spin()
+            try wait("the sweep placed a window") { !mover.sets.isEmpty }
             return calls.ids == [notes] && mover.sets == [2] && lines.count == 1 && lines[0].contains("started Notes")
         })
         check("Groups: the sweep of a started app follows the applied group, and the batch scope still limits it", {
@@ -759,18 +769,18 @@ func runUISmoke() -> Int32 {
             GroupState.session = GroupSession(); GroupState.session.apply(notesGroup, desktops: [screen.uuid: 1])
             lines = []; let mover = CountingMover(), calls = Calls()
             LaunchBatch.begin([notes], scope: nil, launching(mover, calls, windows: [wMoved, wNotes]))
-            spin()
+            try wait("the sweep placed a window") { !mover.sets.isEmpty }
             let followed = mover.sets == [2] && mover.frames[2] == screen.visibleFrame
             lines = []; let scoped = CountingMover()
             LaunchBatch.begin([notes], scope: WorkspaceSelection(screenUUID: "elsewhere", desktop: 1), launching(scoped, Calls(), windows: [wMoved, wNotes]))
-            spin()
+            try wait("the scoped batch ended") { LaunchBatch.current == nil }
             return followed && scoped.sets.isEmpty
         })
         check("an app that opens no window is named late after the deadline", {
             try layoutStore().save(withNotes); defer { try? layoutStore().save(guardLayouts) }
             lines = []; let mover = CountingMover()
             LaunchBatch.begin([notes], scope: nil, launching(mover, Calls(), windows: [wMoved]))
-            spin()
+            try wait("the batch ended at its deadline") { LaunchBatch.current == nil }
             return mover.sets.isEmpty && lines.count == 1 && lines[0].contains("Notes did not open a window within 20 s")
         })
         check("a desktop change ends the batch at once and moves nothing", {
@@ -779,7 +789,7 @@ func runUISmoke() -> Int32 {
             var p = launching(mover, Calls(), windows: [wMoved, wNotes], outcome: nil); p.context = { desk }
             let batch = LaunchBatch.begin([notes], scope: nil, p)
             desk = atDesktop2; batch?.contextMayHaveChanged()
-            spin()
+            try wait("the batch ended") { LaunchBatch.current == nil }
             return mover.sets.isEmpty && lines.count == 1 && lines[0].contains("stopped placing: the desktop changed") && batch?.finished == true
         })
         check("a notification with the same desktop does not end the batch", {
@@ -806,7 +816,7 @@ func runUISmoke() -> Int32 {
             let first = LaunchBatch.begin([notes], scope: nil, launching(CountingMover(), Calls(), outcome: nil))
             let second = LaunchBatch.begin([notes], scope: nil, launching(CountingMover(), Calls(), outcome: nil))
             let ended = first?.finished == true && second?.finished == false && LaunchBatch.current === second
-            spin()
+            try wait("the second batch ended") { LaunchBatch.current == nil }
             return ended && lines.count == 1
         })
         check("Apply & Save starts the missing member of a zones layout; the capture layout and a switch that is off start nothing", {
@@ -1173,7 +1183,7 @@ func runUISmoke() -> Int32 {
         check("no check reached the real launcher, and the real launcher refuses to open an app under a test state dir", {
             var outcome: LaunchOutcome?
             liveLaunch("com.apple.mail") { outcome = $0 }
-            spin()
+            try wait("the launch outcome arrived") { outcome != nil }
             guard case .failed? = outcome else { return false }
             return blockedLiveLaunches == 1  // only the probe above
         })
