@@ -22,16 +22,17 @@ enum Preferences {
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static var shown: SettingsWindow?
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 480), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 480), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     let message = NSTextField(wrappingLabelWithString: "")
     let permission = NSTextField(wrappingLabelWithString: "")
     let shortcut = NSPopUpButton()
     let login = NSButton(checkboxWithTitle: "Open Window Organizer at login", target: nil, action: nil)
     var toggles: [NSButton] = []
     var startToggles: [NSButton] = []
+    private var naturalHeight = 0.0
     static func show() {
         let s = shown ?? SettingsWindow(); shown = s; s.refresh()
-        NSApp.activate(ignoringOtherApps: true); s.window.center(); s.window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true); WindowPlace.show(s.window, name: "settings", contentHeight: s.naturalHeight)
     }
     override init() {
         super.init()
@@ -71,10 +72,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         all.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
         for v in all.arrangedSubviews where v is NSBox { (v as? NSBox)?.boxType = .separator }
         all.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView(); window.contentView = content; content.addSubview(all)
-        NSLayoutConstraint.activate([all.leadingAnchor.constraint(equalTo: content.leadingAnchor), all.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            all.topAnchor.constraint(equalTo: content.topAnchor), all.bottomAnchor.constraint(equalTo: content.bottomAnchor)])
-        window.setContentSize(NSSize(width: 610, height: all.fittingSize.height))
+        naturalHeight = all.fittingSize.height
+        window.contentView = WindowPlace.scrolling(all)
+        window.setContentSize(NSSize(width: WindowSize.named("settings").width, height: naturalHeight))
         message.textColor = .secondaryLabelColor
     }
     func heading(_ text: String) -> NSTextField { let v = NSTextField(labelWithString: text); v.font = .systemFont(ofSize: 13, weight: .semibold); return v }

@@ -1423,6 +1423,43 @@ func runUISmoke() -> Int32 {
             }
             return line.contains("Desktop 2 on next visit")
         })
+        check("windows: Settings resizes, scrolls when small, and reopens where it was left, read from the frames file in WO_STATE_DIR", {
+            let store = WindowPlace.store()
+            guard store.file.deletingLastPathComponent().path == URL(fileURLWithPath: state).path,
+                  let visible = NSScreen.screens.first?.visibleFrame else { return false }
+            // A broken file opens at the default and the first save replaces it.
+            try FileManager.default.createDirectory(at: store.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("not frames".utf8).write(to: store.file)
+            SettingsWindow.shown = nil; SettingsWindow.show()
+            defer { SettingsWindow.shown?.window.close(); SettingsWindow.shown = nil }
+            guard let s = SettingsWindow.shown, s.window.styleMask.contains(.resizable),
+                  let scroll = s.window.contentView as? NSScrollView, let doc = scroll.documentView else { return false }
+            let left = NSRect(x: visible.minX + 7, y: visible.minY + 9, width: s.window.minSize.width, height: s.window.minSize.height)
+            s.window.setFrame(left, display: true); s.window.layoutIfNeeded()
+            let scrolls = doc.frame.height > scroll.contentView.bounds.height
+            s.window.close(); SettingsWindow.show()
+            let back = s.window.frame, onFile = store.frame("settings")
+            return scrolls && back == left && onFile?.rect == left
+        })
+        check("windows: shots of Settings, Layouts and Groups at their default and smallest size, light and dark (WO-WINDOWS-RESIZABLE)", {
+            var l = Layouts(); l.setGroup(WindowGroup(id: "g1", name: "Work", members: [termMember])); try layoutStore().save(l)
+            let groups = groupsWindow(); groups.reload()
+            let settings = SettingsWindow(), settingsDefault = settings.window.contentRect(forFrameRect: settings.window.frame).size
+            var written = 0
+            for (file, window, name) in [("settings", settings.window, "settings"), ("layouts", editor.window, "main"), ("groups", groups.window, "groups")] {
+                let size = WindowSize.named(name)
+                let full = name == "settings" ? settingsDefault : NSSize(width: size.width, height: size.height)
+                for (tag, content) in [("default", full), ("smallest", NSSize(width: size.minWidth, height: size.minHeight))] {
+                    window.setContentSize(content); window.contentView?.layoutSubtreeIfNeeded()
+                    guard let view = window.contentView else { return false }
+                    for (suffix, look) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
+                        try writeBackedShot(view, look: look, to: URL(fileURLWithPath: state).appendingPathComponent("window-\(file)-\(tag)\(suffix).png"))
+                        written += 1
+                    }
+                }
+            }
+            return written == 12
+        })
         editor.window.close()
     } catch { print("FAIL UI setup: \(error)"); failed += 1 }
     print("UI: \(passed) passed / \(failed) failed")

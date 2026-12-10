@@ -8,7 +8,7 @@ final class GroupsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     static func show() {
         let w = shown ?? GroupsWindow(); shown = w
         if !w.window.isVisible && !w.dirty { w.reload() }
-        NSApp.activate(ignoringOtherApps: true); w.window.center(); w.window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true); WindowPlace.show(w.window, name: "groups")
     }
 
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -38,10 +38,10 @@ final class GroupsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         super.init()
         if let context { contextProvider = context }
         if let snapshot { snapshotProvider = snapshot }
-        window.title = "Groups"; window.minSize = NSSize(width: 1100, height: 300)
+        window.title = "Groups"
         window.isReleasedWhenClosed = false; window.delegate = self
         rows.orientation = .vertical; rows.alignment = .leading; rows.spacing = 8
-        scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.documentView = rows
+        scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.drawsBackground = false; scroll.documentView = rows
         rows.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([rows.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
                                      rows.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor)])

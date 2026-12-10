@@ -76,11 +76,29 @@
     "screens.error.unknownMainMonitor": "The main monitor is not in the connected monitor list.",
     "screens.error.invalidDesktops": "The desktop information is invalid. No screens were assigned.",
     "screens.error.invalidDesktop": "Desktop %@ cannot be copied into a screen. No screens were copied.",
-    "screens.error.missingMonitor": "The setup cannot be copied because monitor %@ is unavailable."
+    "screens.error.missingMonitor": "The setup cannot be copied because monitor %@ is unavailable.",
+    "file.windowFrames": "window-frames.json",
+    "log.windowFramesUnread": "Window sizes were not read from %@, so windows open at their default size. The next move or resize saves them again."
   },
   "numbers": {
     "card.step": 4,
     "card.minimumWidth": 180,
-    "card.minimumHeight": 120
+    "card.minimumHeight": 120,
+    "window.settings.width": 610,
+    "window.settings.height": 480,
+    "window.settings.minWidth": 480,
+    "window.settings.minHeight": 260,
+    "window.main.width": 1040,
+    "window.main.height": 800,
+    "window.main.minWidth": 880,
+    "window.main.minHeight": 730,
+    "window.advanced.width": 820,
+    "window.advanced.height": 650,
+    "window.advanced.minWidth": 560,
+    "window.advanced.minHeight": 360,
+    "window.groups.width": 1120,
+    "window.groups.height": 420,
+    "window.groups.minWidth": 760,
+    "window.groups.minHeight": 300
   }
 }
