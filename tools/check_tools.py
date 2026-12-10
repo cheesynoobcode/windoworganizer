@@ -25,6 +25,29 @@ LISTING_WITH = '''  1) 3F2A… "Apple Development: someone"
 LISTING_WITHOUT = '''  1) 3F2A… "Apple Development: someone"
      1 valid identities found
 '''
+CODE_SUFFIXES = ('.swift', '.py', '.json', '.plist')
+
+
+def git_env():
+    """The environment without GIT_* variables, so git reads the folder it is given and nothing else."""
+    return {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+
+def version_hits(root, version):
+    """(scanned, hits): the tracked code files under root (git ls-files), and those holding the version; version.json aside."""
+    run = subprocess.run(['git', '-C', str(root), 'ls-files', '-z'], capture_output=True, text=True, env=git_env())
+    if run.returncode != 0:
+        raise RuntimeError('git ls-files failed in %s: %s' % (root, run.stderr.strip()))
+    skip = make_app.VERSION_FILE.relative_to(make_app.ROOT).as_posix()
+    scanned, hits = [], []
+    for name in sorted(filter(None, run.stdout.split('\0'))):
+        f = Path(root) / name
+        if Path(name).suffix not in CODE_SUFFIXES or not f.is_file() or name == skip:
+            continue
+        scanned.append(name)
+        if version in f.read_text(errors='replace'):
+            hits.append(name)
+    return scanned, hits
 
 
 class Refuse:
@@ -113,14 +136,28 @@ class MakeAppChecks(unittest.TestCase):
             self.assertIsNone(re.search(r'<key>%s</key>\s*<string>\d' % key, code), key)
         self.assertIsNone(re.search(r"'--version',\s*default=", code))
         version = make_app.read_version()[0]
-        hits = []
-        for f in sorted(ROOT.rglob('*')):
-            parts = f.relative_to(ROOT).parts
-            if not f.is_file() or parts[0] in ('.build', '.git', 'GPTReview') or f.suffix in ('.icns', '.png'):
-                continue
-            if f != make_app.VERSION_FILE and version in f.read_text(errors='replace'):
-                hits.append(str(f.relative_to(ROOT)))
+        scanned, hits = version_hits(ROOT, version)
+        self.assertIn('tools/make_app.py', scanned)
         self.assertEqual(hits, [])
+
+    def test_the_version_scan_reads_tracked_code_files_only(self):
+        env = git_env()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            texts = {'notes.md': 'release 9.8.7', 'a.py': "V = '9.8.7'", 'b.plist': '<string>9.8.7</string>',
+                     'c.swift': 'let x = 1', 'Resources/version.json': '{"version": "9.8.7", "build": 1}',
+                     'local/x.py': "V = '9.8.7'"}
+            for name, text in texts.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            (root / 'd.plist').write_bytes(b'bplist00\xff\xfe\x00\x81')
+            git = ['git', '-c', 'core.hooksPath=/dev/null', '-C', str(root)]
+            subprocess.run(git + ['init', '-q'], env=env, check=True)
+            subprocess.run(git + ['add', 'notes.md', 'a.py', 'b.plist', 'c.swift', 'd.plist', 'Resources/version.json'],
+                           env=env, check=True)
+            scanned, hits = version_hits(root, '9.8.7')
+        self.assertEqual(hits, ['a.py', 'b.plist'])
+        self.assertEqual(scanned, ['a.py', 'b.plist', 'c.swift', 'd.plist'])
 
     def test_a_bad_version_file_stops_and_names_it(self):
         bad = ['', '{', '[]', '{"version": "1.0"}', '{"build": 3}', '{"version": "", "build": 3}',
