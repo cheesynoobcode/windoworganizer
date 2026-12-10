@@ -82,6 +82,7 @@
   },
   "numbers": {
     "card.step": 4,
+    "check.waitSeconds": 10,
     "card.minimumWidth": 180,
     "card.minimumHeight": 120,
     "window.settings.width": 610,

@@ -99,6 +99,14 @@ let windowFrameChecks: [(String, @Sendable () throws -> Void)] = [
         let smoke = try String(contentsOf: sources.appendingPathComponent("WindowOrganizer/UISmoke.swift"), encoding: .utf8)
         try expect(!smoke.contains("wo.smoke.run."), "the run-wide defaults suite is back in UISmoke")
     }),
+    ("ui smoke waits: no fixed pause, every wait is tried and ends on a condition, the deadline is data", {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let smoke = try String(contentsOf: sources.appendingPathComponent("WindowOrganizer/UISmoke.swift"), encoding: .utf8)
+        for word in ["spin()", "addingTimeInterval(0.4)", "try? wait(", "try! wait("] { try expect(!smoke.contains(word), "UISmoke.swift holds \(word)") }
+        let waits = smoke.components(separatedBy: "wait(\"").count - 1, tried = smoke.components(separatedBy: "try wait(\"").count - 1
+        try expectEqual(waits, 7); try expectEqual(tried, waits)
+        try expect(Words.number("check.waitSeconds") > 0, "check.waitSeconds is not a positive number")
+    }),
 ]
 
 private func frameFolder() throws -> URL {
