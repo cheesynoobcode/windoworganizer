@@ -2,8 +2,10 @@
 
     /usr/bin/python3 tools/check_tools.py
 """
+import json
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_app  # noqa: E402
 import make_local_identity  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
 
 LISTING_WITH = '''  1) 3F2A… "Apple Development: someone"
   2) 9C1B… "WindowOrganizer Local"
@@ -36,12 +40,13 @@ class Refuse:
 
 class MakeAppChecks(unittest.TestCase):
     def test_plist_is_a_menu_bar_app_with_a_fixed_identifier(self):
-        info = plistlib.loads(make_app.info_plist('0.2').encode())
+        info = plistlib.loads(make_app.info_plist('0.2', 8).encode())
         self.assertEqual(info['CFBundleIdentifier'], 'local.windoworganizer.app')
         self.assertEqual(info['CFBundleExecutable'], 'WindowOrganizer')
         self.assertEqual(info['CFBundleShortVersionString'], '0.2')
         self.assertIs(info['LSUIElement'], True)
         self.assertEqual(info['CFBundleVersion'], '8')
+        self.assertEqual(plistlib.loads(make_app.info_plist('0.2', 31).encode())['CFBundleVersion'], '31')
         self.assertEqual(info['CFBundleIconFile'], 'AppIcon')
         self.assertIs(info['NSHighResolutionCapable'], True)
 
@@ -67,7 +72,7 @@ class MakeAppChecks(unittest.TestCase):
             old_inode = exe.stat().st_ino
             keep = tmp / 'hold'
             os.link(exe, keep)   # holds the old inode, as a running app would
-            make_app.bundle(binary, app, '0.2')
+            make_app.bundle(binary, app, '0.2', 8)
             self.assertEqual(exe.read_text(), 'new')
             self.assertNotEqual(exe.stat().st_ino, old_inode)
             self.assertEqual(keep.read_text(), 'old')
@@ -82,11 +87,72 @@ class MakeAppChecks(unittest.TestCase):
             (words / 'words.json').write_text('{"words":{}}')
             (build / 'WindowOrganizer').write_text('bin')
             app = tmp / 'out' / 'WindowOrganizer.app'
-            make_app.bundle(build / 'WindowOrganizer', app, '0.2')
-            make_app.bundle(build / 'WindowOrganizer', app, '0.2')   # a second bundling replaces, never nests
+            make_app.bundle(build / 'WindowOrganizer', app, '0.2', 8)
+            make_app.bundle(build / 'WindowOrganizer', app, '0.2', 8)   # a second bundling replaces, never nests
             shipped = app / 'Contents' / 'Resources' / words.name
             self.assertEqual((shipped / 'words.json').read_text(), '{"words":{}}')
             self.assertFalse((shipped / words.name).exists())
+
+    def test_version_and_build_come_from_version_json(self):
+        data = json.loads((ROOT / 'Resources' / 'version.json').read_text())
+        self.assertEqual(make_app.VERSION_FILE, ROOT / 'Resources' / 'version.json')
+        self.assertEqual(make_app.read_version(), (data['version'], data['build']))
+        info = plistlib.loads(make_app.info_plist(*make_app.read_version()).encode())
+        self.assertEqual(info['CFBundleShortVersionString'], data['version'])
+        self.assertEqual(info['CFBundleVersion'], str(data['build']))
+
+    def test_version_flag_wins_over_the_file_and_without_it_the_file_is_read(self):
+        version, build = make_app.read_version()
+        self.assertIsNone(make_app.parse([]).version)
+        self.assertEqual(make_app.versions(None), (version, build))
+        self.assertEqual(make_app.versions(make_app.parse(['--version', '0.2']).version), ('0.2', build))
+
+    def test_no_version_or_build_number_is_written_in_the_tool(self):
+        code = (ROOT / 'tools' / 'make_app.py').read_text()
+        for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+            self.assertIsNone(re.search(r'<key>%s</key>\s*<string>\d' % key, code), key)
+        self.assertIsNone(re.search(r"'--version',\s*default=", code))
+        version = make_app.read_version()[0]
+        hits = []
+        for f in sorted(ROOT.rglob('*')):
+            parts = f.relative_to(ROOT).parts
+            if not f.is_file() or parts[0] in ('.build', '.git', 'GPTReview') or f.suffix in ('.icns', '.png'):
+                continue
+            if f != make_app.VERSION_FILE and version in f.read_text(errors='replace'):
+                hits.append(str(f.relative_to(ROOT)))
+        self.assertEqual(hits, [])
+
+    def test_a_bad_version_file_stops_and_names_it(self):
+        bad = ['', '{', '[]', '{"version": "1.0"}', '{"build": 3}', '{"version": "", "build": 3}',
+               '{"version": "1.0", "build": 0}', '{"version": "1.0", "build": -2}', '{"version": "1.0", "build": "8"}',
+               '{"version": "1.0", "build": true}', '{"version": 1, "build": 3}']
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'version.json'
+            for text in bad:
+                path.write_text(text)
+                with self.assertRaises(SystemExit) as stop:
+                    make_app.read_version(path)
+                self.assertIn('Resources/version.json', str(stop.exception.code), text)
+            with self.assertRaises(SystemExit) as stop:
+                make_app.read_version(Path(tmp) / 'missing.json')
+            self.assertIn('Resources/version.json', str(stop.exception.code))
+
+    def test_a_bad_version_file_stops_before_any_build_or_bundle_write(self):
+        refuse = Refuse()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bad = tmp / 'version.json'
+            bad.write_text('{"version": "1.0", "build": 0}')
+            app = tmp / 'out' / 'WindowOrganizer.app'
+            saved = make_app.VERSION_FILE, make_app.subprocess.run
+            make_app.VERSION_FILE, make_app.subprocess.run = bad, refuse
+            try:
+                with self.assertRaises(SystemExit):
+                    make_app.main(['--app', str(app), '--build-dir', str(tmp / 'build')])
+            finally:
+                make_app.VERSION_FILE, make_app.subprocess.run = saved
+            self.assertEqual(refuse.calls, [])
+            self.assertFalse((tmp / 'out').exists())
 
     def test_default_app_lives_in_the_dev_state_folder(self):
         self.assertEqual(make_app.APP, Path.home() / 'DevOps/Dev/.state/WindowOrganizer/WindowOrganizer.app')
