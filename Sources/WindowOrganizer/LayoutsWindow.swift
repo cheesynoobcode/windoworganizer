@@ -141,8 +141,7 @@ final class LayoutsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         if !w.window.isVisible && !w.dirty { w.reload() }
         w.workspaceDidChange()
         NSApp.activate(ignoringOtherApps: true)
-        w.window.center()
-        w.window.makeKeyAndOrderFront(nil)
+        WindowPlace.show(w.window, name: "main")
     }
 
     override init() {
@@ -152,7 +151,6 @@ final class LayoutsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         windowReader = ReadCoordinator(context: { [weak self] in LiveReadContext(workspace: self?.contextProvider() ?? WorkspaceContext.live(), screenUUID: self?.screen?.uuid) },
                                        read: { readLiveWindows($0) })
         window.title = "Window Organizer"
-        window.minSize = NSSize(width: 880, height: 730)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -244,7 +242,7 @@ final class LayoutsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         advancedWindow.isReleasedWhenClosed = false
         advancedWindow.contentView = scroll
         buildWorkflow()
-        window.setContentSize(NSSize(width: 1040, height: 800))
+        let size = WindowSize.named("main"); window.setContentSize(NSSize(width: size.width, height: size.height))
     }
 
     func buildWorkflow() {
@@ -308,8 +306,7 @@ final class LayoutsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         root.orientation = .vertical; root.alignment = .leading; root.spacing = 15
         root.edgeInsets = NSEdgeInsets(top: 24, left: 28, bottom: 20, right: 28)
         root.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView(); content.addSubview(root); window.contentView = content
-        NSLayoutConstraint.activate([root.topAnchor.constraint(equalTo: content.topAnchor), root.bottomAnchor.constraint(equalTo: content.bottomAnchor), root.leadingAnchor.constraint(equalTo: content.leadingAnchor), root.trailingAnchor.constraint(equalTo: content.trailingAnchor)])
+        window.contentView = WindowPlace.scrolling(root)
         for view in [header, screenCards, arrangeHeader, toolbar, preview, footer, previewCaption, resultRow] {
             view.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -56).isActive = true
         }
@@ -336,7 +333,7 @@ final class LayoutsWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     @objc func chooseScreen(_ button: NSButton) { screenPopUp.selectItem(at: button.tag); screenPicked() }
     @objc func showSettings() { SettingsWindow.show() }
     @objc func showGroups() { GroupsWindow.show() }
-    @objc func showAdvanced() { advancedWindow.center(); advancedWindow.makeKeyAndOrderFront(nil) }
+    @objc func showAdvanced() { WindowPlace.show(advancedWindow, name: "advanced") }
     func stageWindow(_ id: Int, frame: Frame) {
         guard preview.editable, let context = previewContext, context == contextProvider() else { return }
         var draft = manualDraft ?? liveWindows
